@@ -132,11 +132,15 @@ header{position:relative;z-index:2;padding:22px 20px 0;display:grid;grid-templat
 .card{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);width:min(92%,380px);background:#1a100ddd;border:1px solid #e9cf9a55;border-radius:16px;padding:12px 16px;backdrop-filter:blur(6px);display:none;z-index:3}
 .card small{color:var(--gold);font-size:13px}
 .card p{margin:2px 0 0;font-size:16px}
-.card .heart{margin-top:8px}
-.heart{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid #e9cf9a55;background:none;color:var(--soft);font-size:14px;cursor:pointer;white-space:nowrap}
-.heart svg{width:16px!important;height:16px!important;flex:none}
-.heart.on{color:#ff7d8c;border-color:#ff7d8c99;background:#ff7d8c1f}
-span.heart{cursor:default}
+.reacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.rx{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 9px 0 6px;border-radius:999px;border:1px solid #e9cf9a2e;background:#ffffff0f;color:var(--soft);font-size:12px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .15s}
+.rx svg{width:17px!important;height:17px!important;flex:none}
+.rx:active{transform:scale(.92)}
+.rx.on.h{background:#ff4d6a26;border-color:#ff4d6a73;color:#ffc2cb}
+.rx.on.t{background:#ffcf4a24;border-color:#ffcf4a73;color:#ffe7a0}
+span.rx{cursor:default}
+.rx.pop svg{animation:pop .35s ease-out}
+@keyframes pop{40%{transform:scale(1.35)}}
 .card button{position:absolute;top:2px;right:2px;border:0;background:none;color:var(--soft);min-width:40px;min-height:40px;cursor:pointer}
 </style>
 <div class="stage">
@@ -282,7 +286,8 @@ const demoRows=()=>{try{return JSON.parse(LS.get(demoKey)||'[]')}catch(e){return
 async function load(){
   rows=LIVE?((await rpc('get_tree',{g:group,me}))||[]):demoRows();
   let ls=[];try{ls=JSON.parse(LS.get(likedKey)||'[]')}catch(e){}
-  for(const x of rows){x.likes=Number(x.likes)||0;if(!LIVE)x.liked=ls.includes(x.id);else x.liked=!!x.liked}
+  for(const x of rows){x.likes=Number(x.likes)||0;x.thumbs=Number(x.thumbs)||0;
+    if(!LIVE){x.liked=ls.includes('heart:'+x.id);x.thumbed=ls.includes('thumb:'+x.id)}else{x.liked=!!x.liked;x.thumbed=!!x.thumbed}}
   const m=rows.filter(r=>r.mine);if(m.length&&!myName){myName=m[m.length-1].name;LS.set('gtree-name',myName)}}
 async function add(body,o){
   if(LIVE)return rpc('add_gratitude',{g:group,me,nm:myName,b:body,o});
@@ -297,11 +302,11 @@ async function rename(nm){
   if(LIVE){if(rows.some(r=>r.mine))await rpc('rename_me',{g:group,me,nm});return}
   const r=demoRows();r.forEach(x=>x.name=nm);LS.set(demoKey,JSON.stringify(r))}
 const likedKey='gtree-likes-'+group;
-async function toggleLike(id){
-  if(LIVE){const r=await rpc('toggle_like',{gid:id,me,g:group});return Array.isArray(r)?r[0]:r}
+async function toggleLike(id,kind){
+  if(LIVE){const r=await rpc('toggle_like',{gid:id,me,g:group,k:kind});return Array.isArray(r)?r[0]:r}
   let set=[];try{set=JSON.parse(LS.get(likedKey)||'[]')}catch(e){}
-  const on=!set.includes(id);set=on?[...set,id]:set.filter(x=>x!==id);LS.set(likedKey,JSON.stringify(set));
-  const row=rows.find(x=>x.id===id);return{like_count:Math.max(0,(row&&row.likes||0)+(on?1:-1)),is_liked:on}}
+  const key=kind+':'+id,on=!set.includes(key);set=on?[...set,key]:set.filter(x=>x!==key);LS.set(likedKey,JSON.stringify(set));
+  const row=rows.find(x=>x.id===id),c=kind==='thumb'?'thumbs':'likes';return{like_count:Math.max(0,(row&&row[c]||0)),is_liked:on}}
 const ERR={already_today:'오늘 감사는 이미 달았어요. 내일 또 만나요!',tree_full:'트리가 가득 찼어요!',own_post:'내 감사에는 하트를 누를 수 없어요.'};
 const errMsg=e=>{const m=String(e&&e.message||'');for(const k in ERR)if(m.includes(k))return ERR[k];return '연결이 잠시 불안정해요. 다시 시도해 주세요.'};
 let tt;function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>{t.style.display='none'},3200)}
@@ -372,21 +377,24 @@ $('f').addEventListener('submit',async e=>{e.preventDefault();const v=$('t').val
   finally{busy=false;$('go').textContent='트리에 달기';$('go').disabled=!$('t').value.trim()||!$('nmIn').value.trim()}});
 
 /* 좋아요 하트 */
-const HS='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.6-9.3C1 8 3.2 4.5 6.7 4.5c2.2 0 3.8 1.3 5.3 3.1 1.5-1.8 3.1-3.1 5.3-3.1 3.5 0 5.7 3.5 4.3 6.7-2.1 4.7-9.6 9.3-9.6 9.3z" fill="currentColor"/></svg>';
-const HO='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.6-9.3C1 8 3.2 4.5 6.7 4.5c2.2 0 3.8 1.3 5.3 3.1 1.5-1.8 3.1-3.1 5.3-3.1 3.5 0 5.7 3.5 4.3 6.7-2.1 4.7-9.6 9.3-9.6 9.3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
-const heart=it=>it.mine
-  ?`<span class="heart${it.likes?' on':''}" aria-label="받은 하트 ${it.likes}개">${it.likes?HS:HO}${it.likes}</span>`
-  :`<button class="heart${it.liked?' on':''}" data-like="${esc(it.id)}" aria-pressed="${it.liked}" aria-label="하트 ${it.liked?'취소':'누르기'}, 지금 ${it.likes}개">${it.liked?HS:HO}${it.likes}</button>`;
+const IH='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6C12 20.6 3.2 15.4 3.2 9.3C3.2 6.4 5.4 4.2 8.1 4.2C9.8 4.2 11.2 5.1 12 6.5C12.8 5.1 14.2 4.2 15.9 4.2C18.6 4.2 20.8 6.4 20.8 9.3C20.8 15.4 12 20.6 12 20.6Z" fill="#ff4d6a"/><path d="M12 20.6C12 20.6 3.2 15.4 3.2 9.3C3.2 8.6 3.3 8 3.6 7.4C4.6 12.4 10 16.6 12 17.9C14 16.6 19.4 12.4 20.4 7.4C20.7 8 20.8 8.6 20.8 9.3C20.8 15.4 12 20.6 12 20.6Z" fill="#e0304f"/><ellipse cx="7.6" cy="8.3" rx="1.9" ry="1.2" transform="rotate(-35 7.6 8.3)" fill="#fff" opacity=".85"/></svg>';
+const IT='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.6" y="10" width="4.6" height="10.4" rx="1.6" fill="#f0a63a"/><path d="M8.2 10.2L11.6 4C12.2 3 13.7 3.2 14.1 4.2C14.5 5.2 14.3 6.6 13.8 7.8L13.3 9.6H18.3C19.8 9.6 20.9 11 20.6 12.5L19.4 18.6C19.2 19.7 18.3 20.4 17.2 20.4H8.2Z" fill="#ffd24d"/><path d="M8.2 15.5H17.6M8.2 18H17" stroke="#f0a63a" stroke-width=".9" stroke-linecap="round"/><ellipse cx="11.6" cy="7" rx="1" ry="1.7" transform="rotate(30 11.6 7)" fill="#fff" opacity=".8"/></svg>';
+const RK={h:['likes','liked','하트',IH],t:['thumbs','thumbed','엄지척',IT]};
+function rx(it,k){const[cn,mn,label,ic]=RK[k],n=it[cn]||0,on=!!it[mn];
+  if(it.mine)return n?`<span class="rx ${k} on" aria-label="받은 ${label} ${n}개">${ic}${n}</span>`:'';
+  return `<button class="rx ${k}${on?' on':''}" data-like="${esc(it.id)}" data-kind="${k}" aria-pressed="${on}" aria-label="${label} ${on?'취소':'누르기'}, 지금 ${n}개">${ic}${n||''}</button>`}
+const heart=it=>{const h=rx(it,'h')+rx(it,'t');return h?`<div class="reacts">${h}</div>`:''};
 let cardId=null;
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-like]');if(!b||b.disabled)return;
-  const id=Number(b.dataset.like),row=rows.find(x=>x.id===id);if(!row||row.mine)return;
-  const before={likes:row.likes,liked:row.liked};
-  row.liked=!row.liked;row.likes=Math.max(0,row.likes+(row.liked?1:-1));refreshHearts();
-  try{const r=await toggleLike(id);if(r){row.likes=Number(r.like_count)||0;row.liked=!!r.is_liked}}
+  const id=Number(b.dataset.like),k=b.dataset.kind==='t'?'t':'h',[cn,mn]=RK[k],row=rows.find(x=>x.id===id);if(!row||row.mine)return;
+  const before={[cn]:row[cn],[mn]:row[mn]};
+  row[mn]=!row[mn];row[cn]=Math.max(0,(row[cn]||0)+(row[mn]?1:-1));refreshHearts(id,k);
+  try{const r=await toggleLike(id,k==='t'?'thumb':'heart');if(r){row[cn]=Number(r.like_count)||0;row[mn]=!!r.is_liked}}
   catch(err){Object.assign(row,before);toast(errMsg(err))}
   refreshHearts()});
-function refreshHearts(){if($('friendSheet').classList.contains('open'))renderFriends();if($('logSheet').classList.contains('open'))renderLog();
-  if(cardId!=null){const it=rows.find(x=>x.id===cardId);$('cardH').innerHTML=it?heart(it):''}}
+function refreshHearts(popId,popK){if($('friendSheet').classList.contains('open'))renderFriends();if($('logSheet').classList.contains('open'))renderLog();
+  if(cardId!=null){const it=rows.find(x=>x.id===cardId);$('cardH').innerHTML=it?heart(it):''}
+  if(popId!=null){const r=rows.find(x=>x.id===popId);if(r&&r[RK[popK][1]])for(const b of document.querySelectorAll(`[data-like="${popId}"][data-kind="${popK}"]`))b.classList.add('pop')}}
 
 /* 장식 눌러 보기 */
 function showCard(i){const it=viewing()[i];if(!it)return;const d=new Date(it.created_at);cardId=it.id;
@@ -398,7 +406,7 @@ $('cardX').addEventListener('click',()=>{$('card').style.display='none';cardId=n
 
 /* 내 감사 기록 */
 function renderLog(){const mine=rows.filter(x=>x.mine);
-  $('log').innerHTML=mine.length?mine.map(it=>`<li class="me3">${icon(it.ornament)}<div><small>${md(new Date(it.created_at))} · ${NM[kind(it.ornament)]}</small><p>${esc(it.body)}</p>${it.likes?`<div style="margin-top:6px">${heart(it)}</div>`:''}</div><button class="del" data-id="${esc(it.id)}" aria-label="이 감사 지우기">지우기</button></li>`).reverse().join(''):'<li class="empty" style="display:block">아직 적은 감사가 없어요.</li>'}
+  $('log').innerHTML=mine.length?mine.map(it=>`<li class="me3">${icon(it.ornament)}<div><small>${md(new Date(it.created_at))} · ${NM[kind(it.ornament)]}</small><p>${esc(it.body)}</p>${heart(it)}</div><button class="del" data-id="${esc(it.id)}" aria-label="이 감사 지우기">지우기</button></li>`).reverse().join(''):'<li class="empty" style="display:block">아직 적은 감사가 없어요.</li>'}
 $('logBtn').addEventListener('click',()=>{renderLog();openSheet('logSheet')});
 $('log').addEventListener('click',async e=>{const b=e.target.closest('.del');if(!b)return;
   if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='정말 지울까요?';return}
@@ -408,7 +416,7 @@ $('log').addEventListener('click',async e=>{const b=e.target.closest('.del');if(
 function renderFriends(){const ps=people();
   $('fsum').innerHTML=rows.length?`<b>${ps.length}명</b>이 감사 <b>${rows.length}개</b>를 달았어요. 이름을 누르면 그 친구의 트리를 볼 수 있어요.`:'아직 아무도 감사를 달지 않았어요. 공유하기로 친구를 초대해 보세요.';
   $('chips').innerHTML=ps.map(p=>`<button data-who="${esc(p.who)}">${esc(p.name)}${p.mine?' (나)':''} · ${p.n}</button>`).join('');
-  $('flog').innerHTML=rows.slice().reverse().map(it=>`<li class="me3">${icon(it.ornament)}<div><small>${esc(it.name)} · ${md(new Date(it.created_at))}</small><p>${esc(it.body)}</p></div>${heart(it)}</li>`).join('')}
+  $('flog').innerHTML=rows.slice().reverse().map(it=>`<li>${icon(it.ornament)}<div><small>${esc(it.name)} · ${md(new Date(it.created_at))}</small><p>${esc(it.body)}</p>${heart(it)}</div></li>`).join('')}
 $('friendsBtn').addEventListener('click',async()=>{renderFriends();openSheet('friendSheet');try{await load();renderFriends();render()}catch(e){}});
 $('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.who;closeSheets();$('card').style.display='none';render()});
 $('backBtn').addEventListener('click',()=>{view='me';$('card').style.display='none';render()});
