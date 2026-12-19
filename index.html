@@ -169,6 +169,10 @@ span.rx{cursor:default}
 .track i{position:absolute;inset:0 auto 0 0;border-radius:999px;background:linear-gradient(90deg,#d9b778,#f3e2b6);transition:width .6s}
 .track svg{position:absolute;top:-16px;width:26px;height:26px;margin-left:-13px;transition:left .6s}
 .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--soft)}
+.mtabs{display:flex;gap:6px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none}.mtabs::-webkit-scrollbar{display:none}
+.mtabs button{flex:1 0 72px;min-height:40px;border-radius:12px;border:1px solid #e9cf9a44;background:#ffffff0a;color:var(--soft);font-size:15px;cursor:pointer}
+.mtabs button[aria-selected=true]{background:#e9cf9a;border-color:#e9cf9a;color:#2a1a12;font-weight:700}
+.mtabs button span{font-size:12px;opacity:.8;margin-left:4px}
 .status{display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;gap:8px}
 .status p{margin:0;font-size:17px}
 .back{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #e9cf9a99;background:var(--wine);font-size:14px;cursor:pointer;white-space:nowrap}
@@ -182,6 +186,7 @@ span.rx{cursor:default}
 .shelf button[disabled] .plus{display:none}
 </style>
 <section class="panel">
+  <div class="mtabs" id="mtabs" role="tablist" aria-label="달 고르기"></div>
   <div class="prog"><div class="big" id="cnt">0<span> /21</span></div><div class="meta" id="meta"></div></div>
   <div class="track"><i id="fill"></i><svg id="mark" viewBox="0 0 40 40" aria-hidden="true"><use href="#o-ball"/></svg></div>
   <div class="ends"><span id="d0"></span><span id="d1"></span></div>
@@ -233,8 +238,8 @@ textarea{width:100%;min-height:110px;resize:vertical;font-size:16px;padding:12px
   </form>
 </div>
 <div class="sheet" id="logSheet" role="dialog" aria-modal="true" aria-labelledby="lt">
-  <div class="box"><button type="button" class="x" data-close aria-label="닫기">✕</button><h2 id="lt">감사 기록</h2><ul class="log" id="log"></ul>
-    <div class="rec"><b style="color:var(--ink)">다른 기기에서 이어 쓰기</b><br>새 휴대폰에서 내 트리를 이어 쓰려면 이 링크로 들어가세요. 내 기록을 지울 수 있는 링크라서 <b style="color:#ffb38a">다른 사람에게 보내면 안 돼요.</b><br><button id="recBtn">이어 쓰기 링크 복사</button></div>
+  <div class="box"><button type="button" class="x" data-close aria-label="닫기">✕</button><h2 id="lt">감사 기록</h2><div class="mtabs" id="ltabs" role="tablist" aria-label="달 고르기" style="margin-top:12px"></div><ul class="log" id="log"></ul>
+    <div class="rec" id="recBox"><b style="color:var(--ink)">다른 기기에서 이어 쓰기</b><br>새 휴대폰에서 내 트리를 이어 쓰려면 이 링크로 들어가세요. 내 기록을 지울 수 있는 링크라서 <b style="color:#ffb38a">다른 사람에게 보내면 안 돼요.</b><br><button id="recBtn">이어 쓰기 링크 복사</button></div>
   </div>
 </div>
 <div class="sheet" id="friendSheet" role="dialog" aria-modal="true" aria-labelledby="ft">
@@ -329,30 +334,45 @@ const icon=k=>`<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#o-${kind(
 function people(){const m=new Map();for(const x of rows){const p=m.get(x.who)||{who:x.who,name:x.name,n:0,mine:x.mine};p.n++;p.name=x.name;m.set(x.who,p)}return[...m.values()]}
 const myWho=()=>{const x=rows.find(r=>r.mine);return x?x.who:null};
 const isMine=()=>view==='me'||view===myWho();
-const viewing=()=>isMine()?rows.filter(x=>x.mine):rows.filter(x=>x.who===view);
+const ownerRows=()=>isMine()?rows.filter(x=>x.mine):rows.filter(x=>x.who===view);
+const mk=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+const mOf=x=>mk(new Date(x.created_at));
+const CUR=()=>mk(new Date());
+const CAP=m=>{const[y,mo]=m.split('-').map(Number);return mo===12?21:new Date(y,mo,0).getDate()};
+const mLabel=m=>`${Number(m.slice(5))}월`;
+let month=CUR(),logMonth=null;
+function monthsFor(list){const set=new Set(['2026-12','2027-01',...list.map(mOf)]);set.add(CUR());return[...set].sort()}
+const viewing=()=>ownerRows().filter(x=>mOf(x)===month);
+function tabs(el,list,sel,cb){const ms=monthsFor(list);
+  el.innerHTML=ms.map(m=>{const n=list.filter(x=>mOf(x)===m).length;return`<button role="tab" aria-selected="${m===sel}" data-m="${m}">${mLabel(m)}<span>${n}</span></button>`}).join('');
+  el.onclick=e=>{const b=e.target.closest('[data-m]');if(b)cb(b.dataset.m)}}
 
 function render(){
   const now=new Date(),mine=rows.filter(x=>x.mine),todayDone=mine.some(x=>dk(new Date(x.created_at))===dk(now));
-  const v=viewing(),k=v.length,own=isMine();
+  const own=isMine(),cap=CAP(month),cur=month===CUR(),mineCur=mine.filter(x=>mOf(x)===CUR()).length;
+  tabs($('mtabs'),ownerRows(),month,m=>{month=m;$('card').style.display='none';cardId=null;render()});
+  const v=viewing(),k=v.length;
   $('demo').hidden=LIVE;
-  $('date').textContent=`DEC ${String(now.getDate()).padStart(2,'0')}`;
+  $('date').textContent=`${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][now.getMonth()]} ${String(now.getDate()).padStart(2,'0')}`;
   $('name').textContent=own?(myName||'이름을 적어 주세요'):`${v[0]?v[0].name:'친구'}의 트리`;
   $('editName').hidden=!own;
   const ps=people();
   $('together').innerHTML=rows.length?`함께하는 친구 <b>${ps.length}명</b> · 함께 단 감사 <b>${rows.length}개</b>`:'초대 링크를 보내 친구와 함께 채워 보세요';
   $('orns').innerHTML=v.slice(0,21).map((it,i)=>{const [x,y]=SLOT[ORDER[i]];
     return `<g class="orn${i===fresh?' new':''}" data-i="${i}" tabindex="0" role="button" aria-label="${md(new Date(it.created_at))} ${NM[kind(it.ornament)]} 장식"><use href="#o-${kind(it.ornament)}" x="${x-22}" y="${y-20}" width="44" height="44"/></g>`}).join('');
-  $('topstar').classList.toggle('on',k>=21);
-  const start=k?new Date(v[0].created_at):now,end=new Date(start);end.setDate(end.getDate()+20);
-  $('cnt').innerHTML=`${Math.min(k,21)}<span> /21</span>`;
+  $('topstar').classList.toggle('on',k>=cap);
+  let start,end;const [yy,mm]=month.split('-').map(Number);
+  if(cap===21){start=k?new Date(v[0].created_at):(cur?now:new Date(yy,mm-1,1));end=new Date(start);end.setDate(end.getDate()+20)}
+  else{start=new Date(yy,mm-1,1);end=new Date(yy,mm,0)}
+  $('cnt').innerHTML=`${Math.min(k,cap)}<span> /${cap}</span>`;
   $('meta').innerHTML=`${md(start)} · ${md(end)} <b>완성</b>`;
   $('d0').textContent=md(start);$('d1').textContent=md(end);
-  const pct=Math.min(k,21)/21*100;$('fill').style.width=pct+'%';
+  const pct=Math.min(k,cap)/cap*100;$('fill').style.width=pct+'%';
   $('mark').style.left=Math.max(pct,2)+'%';$('mark').firstElementChild.setAttribute('href','#o-'+(k?kind(v[k-1].ornament):'ball'));
-  $('msg').textContent=!own?'친구의 트리를 보고 있어요':mine.length>=21?'트리를 다 채웠어요!':todayDone?'오늘 감사는 다 썼어요':'장식을 골라 오늘의 감사를 달아요';
-  $('today').hidden=!own;$('today').textContent=`오늘 감사 ${todayDone?1:0} / 1`;
+  $('msg').textContent=!own?`친구의 ${mLabel(month)} 트리를 보고 있어요`:month>CUR()?`${mLabel(month)} 1일부터 채울 수 있어요`:!cur?`${mLabel(month)} 감사를 다시 보고 있어요`:mineCur>=cap?'이번 달 트리를 다 채웠어요!':todayDone?'오늘 감사는 다 썼어요':'장식을 골라 오늘의 감사를 달아요';
+  $('today').hidden=!own||!cur;$('today').textContent=`오늘 감사 ${todayDone?1:0} / 1`;
   $('backBtn').hidden=own;
-  for(const b of $('shelf').children)b.disabled=!own||todayDone||mine.length>=21;
+  for(const b of $('shelf').children)b.disabled=!own||!cur||todayDone||mineCur>=cap;
   fresh=-1;
 }
 
@@ -371,7 +391,7 @@ $('f').addEventListener('submit',async e=>{e.preventDefault();const v=$('t').val
   busy=true;check();$('go').textContent='다는 중…';
   try{if(nm!==myName){myName=nm;LS.set('gtree-name',nm)}
     await add(v,sel);await load();view='me';
-    const mine=rows.filter(x=>x.mine);fresh=mine.length-1;
+    month=CUR();fresh=viewing().length-1;
     $('t').value='';closeSheets();render();showCard(fresh)}
   catch(err){busy=false;check();$('werr').textContent=errMsg(err)+' ('+String(err&&err.message||err).slice(0,80)+')'}
   finally{busy=false;$('go').textContent='트리에 달기';$('go').disabled=!$('t').value.trim()||!$('nmIn').value.trim()}});
@@ -405,9 +425,12 @@ $('orns').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.prev
 $('cardX').addEventListener('click',()=>{$('card').style.display='none';cardId=null});
 
 /* 내 감사 기록 */
-function renderLog(){const mine=rows.filter(x=>x.mine);
-  $('log').innerHTML=mine.length?mine.map(it=>`<li class="me3">${icon(it.ornament)}<div><small>${md(new Date(it.created_at))} · ${NM[kind(it.ornament)]}</small><p>${esc(it.body)}</p>${heart(it)}</div><button class="del" data-id="${esc(it.id)}" aria-label="이 감사 지우기">지우기</button></li>`).reverse().join(''):'<li class="empty" style="display:block">아직 적은 감사가 없어요.</li>'}
-$('logBtn').addEventListener('click',()=>{renderLog();openSheet('logSheet')});
+function renderLog(){const own=isMine(),all=ownerRows();if(!logMonth)logMonth=month;
+  const who=own?'내':`${(all[0]&&all[0].name)||'친구'}님의`;$('lt').textContent=`${who} 감사 기록`;$('recBox').hidden=!own;
+  tabs($('ltabs'),all,logMonth,m=>{logMonth=m;renderLog()});
+  const list=all.filter(x=>mOf(x)===logMonth);
+  $('log').innerHTML=list.length?list.map(it=>`<li class="${it.mine?'me3':''}">${icon(it.ornament)}<div><small>${md(new Date(it.created_at))} · ${NM[kind(it.ornament)]}</small><p>${esc(it.body)}</p>${heart(it)}</div>${it.mine?`<button class="del" data-id="${esc(it.id)}" aria-label="이 감사 지우기">지우기</button>`:''}</li>`).reverse().join(''):`<li class="empty" style="display:block">${mLabel(logMonth)}에는 아직 적은 감사가 없어요.</li>`}
+$('logBtn').addEventListener('click',()=>{logMonth=month;renderLog();openSheet('logSheet')});
 $('log').addEventListener('click',async e=>{const b=e.target.closest('.del');if(!b)return;
   if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='정말 지울까요?';return}
   try{await del(Number(b.dataset.id));await load();renderLog();render();toast('감사를 지웠어요')}catch(err){toast(errMsg(err))}});
@@ -418,8 +441,8 @@ function renderFriends(){const ps=people();
   $('chips').innerHTML=ps.map(p=>`<button data-who="${esc(p.who)}">${esc(p.name)}${p.mine?' (나)':''} · ${p.n}</button>`).join('');
   $('flog').innerHTML=rows.slice().reverse().map(it=>`<li>${icon(it.ornament)}<div><small>${esc(it.name)} · ${md(new Date(it.created_at))}</small><p>${esc(it.body)}</p>${heart(it)}</div></li>`).join('')}
 $('friendsBtn').addEventListener('click',async()=>{renderFriends();openSheet('friendSheet');try{await load();renderFriends();render()}catch(e){}});
-$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.who;closeSheets();$('card').style.display='none';render()});
-$('backBtn').addEventListener('click',()=>{view='me';$('card').style.display='none';render()});
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.who;month=CUR();closeSheets();$('card').style.display='none';render()});
+$('backBtn').addEventListener('click',()=>{view='me';month=CUR();$('card').style.display='none';render()});
 
 /* 공유 · 이어 쓰기 링크 */
 async function copy(text,ok){try{await navigator.clipboard.writeText(text);toast(ok)}catch(e){toast(text)}}
