@@ -170,9 +170,13 @@ span.rx{cursor:default}
 .track svg{position:absolute;top:-16px;width:26px;height:26px;margin-left:-13px;transition:left .6s}
 .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--soft)}
 .mtabs{display:flex;gap:6px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none}.mtabs::-webkit-scrollbar{display:none}
-.mtabs button{flex:1 0 72px;min-height:40px;border-radius:12px;border:1px solid #e9cf9a44;background:#ffffff0a;color:var(--soft);font-size:15px;cursor:pointer}
-.mtabs button[aria-selected=true]{background:#e9cf9a;border-color:#e9cf9a;color:#2a1a12;font-weight:700}
-.mtabs button span{font-size:12px;opacity:.8;margin-left:4px}
+.mtabs button{flex:1 0 76px;min-height:54px;border-radius:14px;border:1px solid #e9cf9a44;background:#ffffff0a;color:var(--soft);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 4px}
+.mtabs button b{font-size:16px;font-weight:700;line-height:1.2}
+.mtabs button span{font-size:12px;line-height:1.2;font-variant-numeric:tabular-nums;opacity:.85}
+.mtabs button[aria-selected=true]{background:#e9cf9a;border-color:#e9cf9a;color:#2a1a12}
+.mlog{position:relative;z-index:2;background:#0d0807;padding:4px 20px 28px;border-top:1px solid #ffffff14;scroll-margin-top:12px}
+.mlog h3{margin:18px 0 4px;font-size:18px;font-weight:700;color:var(--ink)}
+.mlog .log{margin-top:4px}
 .status{display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;gap:8px}
 .status p{margin:0;font-size:17px}
 .back{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #e9cf9a99;background:var(--wine);font-size:14px;cursor:pointer;white-space:nowrap}
@@ -193,6 +197,7 @@ span.rx{cursor:default}
   <div class="status"><p id="msg"></p><span id="today"></span><button class="back" id="backBtn" hidden>내 트리로</button></div>
   <div class="shelf" id="shelf" aria-label="장식 고르기"></div>
 </section>
+<section class="mlog" id="mlog" aria-labelledby="mlogT"><h3 id="mlogT"></h3><ul class="log" id="mlist"></ul></section>
 </div>
 
 <style>
@@ -344,13 +349,14 @@ let month=CUR(),logMonth=null;
 function monthsFor(list){const set=new Set(['2026-12','2027-01',...list.map(mOf)]);set.add(CUR());return[...set].sort()}
 const viewing=()=>ownerRows().filter(x=>mOf(x)===month);
 function tabs(el,list,sel,cb){const ms=monthsFor(list);
-  el.innerHTML=ms.map(m=>{const n=list.filter(x=>mOf(x)===m).length;return`<button role="tab" aria-selected="${m===sel}" data-m="${m}">${mLabel(m)}<span>${n}</span></button>`}).join('');
+  el.innerHTML=ms.map(m=>{const n=list.filter(x=>mOf(x)===m).length;return`<button role="tab" aria-selected="${m===sel}" data-m="${m}" aria-label="${mLabel(m)}, 감사 ${n}개, ${CAP(m)}일 중"><b>${mLabel(m)}</b><span>${n}/${CAP(m)}</span></button>`}).join('');
   el.onclick=e=>{const b=e.target.closest('[data-m]');if(b)cb(b.dataset.m)}}
 
 function render(){
   const now=new Date(),mine=rows.filter(x=>x.mine),todayDone=mine.some(x=>dk(new Date(x.created_at))===dk(now));
   const own=isMine(),cap=CAP(month),cur=month===CUR(),mineCur=mine.filter(x=>mOf(x)===CUR()).length;
-  tabs($('mtabs'),ownerRows(),month,m=>{month=m;$('card').style.display='none';cardId=null;render()});
+  tabs($('mtabs'),ownerRows(),month,m=>{month=m;$('card').style.display='none';cardId=null;render();
+    const el=$('mlog');try{el.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'})}catch(e){}});
   const v=viewing(),k=v.length;
   $('demo').hidden=LIVE;
   $('date').textContent=`${['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'][now.getMonth()]} ${String(now.getDate()).padStart(2,'0')}`;
@@ -373,6 +379,7 @@ function render(){
   $('today').hidden=!own||!cur;$('today').textContent=`오늘 감사 ${todayDone?1:0} / 1`;
   $('backBtn').hidden=own;
   for(const b of $('shelf').children)b.disabled=!own||!cur||todayDone||mineCur>=cap;
+  renderMonthList();
   fresh=-1;
 }
 
@@ -412,7 +419,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-like
   try{const r=await toggleLike(id,k==='t'?'thumb':'heart');if(r){row[cn]=Number(r.like_count)||0;row[mn]=!!r.is_liked}}
   catch(err){Object.assign(row,before);toast(errMsg(err))}
   refreshHearts()});
-function refreshHearts(popId,popK){if($('friendSheet').classList.contains('open'))renderFriends();if($('logSheet').classList.contains('open'))renderLog();
+function refreshHearts(popId,popK){renderMonthList();if($('friendSheet').classList.contains('open'))renderFriends();if($('logSheet').classList.contains('open'))renderLog();
   if(cardId!=null){const it=rows.find(x=>x.id===cardId);$('cardH').innerHTML=it?heart(it):''}
   if(popId!=null){const r=rows.find(x=>x.id===popId);if(r&&r[RK[popK][1]])for(const b of document.querySelectorAll(`[data-like="${popId}"][data-kind="${popK}"]`))b.classList.add('pop')}}
 
@@ -424,12 +431,22 @@ $('orns').addEventListener('click',pickOrn);
 $('orns').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pickOrn(e)}});
 $('cardX').addEventListener('click',()=>{$('card').style.display='none';cardId=null});
 
+/* 달별 감사 기록 (트리 아래) */
+function itemHTML(it){return `<li class="${it.mine?'me3':''}">${icon(it.ornament)}<div><small>${md(new Date(it.created_at))} · ${NM[kind(it.ornament)]}</small><p>${esc(it.body)}</p>${heart(it)}</div>${it.mine?`<button class="del" data-id="${esc(it.id)}" aria-label="이 감사 지우기">지우기</button>`:''}</li>`}
+function renderMonthList(){const own=isMine(),all=ownerRows(),list=all.filter(x=>mOf(x)===month);
+  const who=own?'나의':`${(all[0]&&all[0].name)||'친구'}님의`;
+  $('mlogT').textContent=`${who} ${mLabel(month)} 감사 기록 · ${list.length}개`;
+  $('mlist').innerHTML=list.length?list.map(itemHTML).reverse().join(''):`<li class="empty" style="display:block">${month>CUR()?`${mLabel(month)} 1일부터 채울 수 있어요.`:`${mLabel(month)}에는 아직 적은 감사가 없어요.`}</li>`}
+$('mlist').addEventListener('click',async e=>{const b=e.target.closest('.del');if(!b)return;
+  if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='정말 지울까요?';return}
+  try{await del(Number(b.dataset.id));await load();render();toast('감사를 지웠어요')}catch(err){toast(errMsg(err))}});
+
 /* 내 감사 기록 */
 function renderLog(){const own=isMine(),all=ownerRows();if(!logMonth)logMonth=month;
   const who=own?'내':`${(all[0]&&all[0].name)||'친구'}님의`;$('lt').textContent=`${who} 감사 기록`;$('recBox').hidden=!own;
   tabs($('ltabs'),all,logMonth,m=>{logMonth=m;renderLog()});
   const list=all.filter(x=>mOf(x)===logMonth);
-  $('log').innerHTML=list.length?list.map(it=>`<li class="${it.mine?'me3':''}">${icon(it.ornament)}<div><small>${md(new Date(it.created_at))} · ${NM[kind(it.ornament)]}</small><p>${esc(it.body)}</p>${heart(it)}</div>${it.mine?`<button class="del" data-id="${esc(it.id)}" aria-label="이 감사 지우기">지우기</button>`:''}</li>`).reverse().join(''):`<li class="empty" style="display:block">${mLabel(logMonth)}에는 아직 적은 감사가 없어요.</li>`}
+  $('log').innerHTML=list.length?list.map(itemHTML).reverse().join(''):`<li class="empty" style="display:block">${mLabel(logMonth)}에는 아직 적은 감사가 없어요.</li>`}
 $('logBtn').addEventListener('click',()=>{logMonth=month;renderLog();openSheet('logSheet')});
 $('log').addEventListener('click',async e=>{const b=e.target.closest('.del');if(!b)return;
   if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='정말 지울까요?';return}
